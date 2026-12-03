@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="theme-color" content="#F6EFE2">
+<title>لوحة التحكم</title>
+<link rel="icon" href="logo.svg">
+<style>
+:root{--bg:#F6EFE2;--bg2:#EDE1CC;--card:#FFFBF3;--line:#E1D2B8;--ink:#3B2D20;--ink2:#7A6650;--brand:#8A6D4B;--brand2:#5A4632;--ok:#4C7A4F;--warn:#B7791F;--bad:#B0452F}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif;direction:rtl}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:1000px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+header img{width:40px;height:40px;border-radius:10px}
+header h1{font-size:20px;margin:0;flex:1}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 10px;font-size:16px}
+.row{display:flex;gap:10px;align-items:center}.wr{flex-wrap:wrap}.grow{flex:1;min-width:0}
+.muted{color:var(--ink2);font-size:13px}
+.btn{border:0;background:var(--brand);color:#fff;padding:10px 14px;border-radius:11px;font-weight:600;cursor:pointer}
+.btn.sec{background:var(--bg2);color:var(--ink)}.btn.bad{background:var(--bad)}.btn.ok{background:var(--ok)}.btn.sm{padding:6px 11px;font-size:13px}
+.btn[disabled]{opacity:.5}
+label{display:block;font-size:13px;color:var(--ink2);margin:10px 0 4px}
+input,select,textarea{width:100%;background:#fff;border:1px solid var(--line);border-radius:11px;padding:10px 12px;outline:none}
+.chip{display:inline-block;padding:3px 10px;border-radius:999px;background:var(--bg2);font-size:12px;color:var(--ink2)}
+.chip.ok{background:#DDEBDC;color:var(--ok)}.chip.warn{background:#F6E6C4;color:var(--warn)}.chip.bad{background:#F2D6CE;color:var(--bad)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}.kpi b{display:block;font-size:24px}
+.seg{display:flex;background:var(--bg2);border-radius:12px;padding:3px;gap:3px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:none;padding:9px;border-radius:10px;color:var(--ink2);cursor:pointer}
+.seg button.on{background:var(--card);color:var(--ink);font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:10px 6px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--ink2);font-weight:600;font-size:13px}
+tr.click{cursor:pointer}tr.click:hover{background:#0000000a}
+.modal{position:fixed;inset:0;background:#0006;z-index:20;display:flex;align-items:center;justify-content:center;padding:12px}
+.modal>div{background:var(--bg);width:100%;max-width:560px;border-radius:20px;padding:16px;max-height:92vh;overflow:auto}
+.toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);background:var(--brand2);color:#fff;padding:10px 16px;border-radius:12px;z-index:50}
+.code{font-size:28px;font-weight:700;letter-spacing:4px;text-align:center;direction:ltr;margin:8px 0}
+.empty{text-align:center;color:var(--ink2);padding:22px}
+.center{min-height:100vh;display:grid;place-items:center;padding:16px}
+.overflow{overflow-x:auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const SUPABASE_URL = "https://silwlylvjbsnyopmaudn.supabase.co";
+const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpbHdseWx2amJzbnlvcG1hdWRuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDYxNTgsImV4cCI6MjExMTgyMjE1OH0.gy9erLaCKUATKmRDiXuAaIufns1LTknILmYi6tH6-ME";
+(function () {
+'use strict';
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $app = document.getElementById('app');
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => Number(n || 0).toLocaleString('ar-EG');
+const fmt = (iso) => iso ? new Date(iso).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
+const daysLeft = (iso) => Math.ceil((new Date(iso) - new Date()) / 864e5);
+const val = (id) => ($('#' + id)?.value ?? '').trim();
+const S = { tab: 'companies', companies: [], plans: [], overview: {}, filter: 'all', q: '' };
+let tt;
+function toast(m) { document.querySelectorAll('.toast').forEach((t) => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); clearTimeout(tt); tt = setTimeout(() => t.remove(), 3200); }
+function modal(h) { closeModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.innerHTML = '<div>' + h + '</div>'; m.addEventListener('click', (e) => { if (e.target === m) closeModal(); }); document.body.appendChild(m); }
+function closeModal() { const m = $('#modal'); if (m) m.remove(); }
+async function run(btn, fn) { if (btn) btn.disabled = true; try { await fn(); } catch (e) { toast(e.message || String(e)); } finally { if (btn) btn.disabled = false; } }
+const chk = (r) => { if (r.error) throw r.error; return r.data; };
+
+async function init() {
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return login();
+  const ok = await sb.rpc('is_platform_admin');
+  if (ok.data !== true) return login('هذا الحساب ليس أدمن');
+  await load(); draw();
+}
+
+async function login(msg) {
+  const exists = (await sb.rpc('admin_exists')).data === true;
+  $app.innerHTML = `<div class="center"><div style="width:100%;max-width:380px">
+    <img src="logo.svg" width="80" style="display:block;margin:0 auto 10px;border-radius:20px" alt="">
+    <h2 style="text-align:center;margin:0 0 4px">لوحة التحكم</h2>
+    <p class="muted" style="text-align:center">${esc(msg || (exists ? 'تسجيل دخول الأدمن' : 'أول مرة: أنشئ حساب الأدمن الخاص بك'))}</p>
+    <div class="card"><label>الإيميل</label><input id="e" type="email" dir="ltr"><label>كلمة السر</label><input id="p" type="password" dir="ltr">
+    <button class="btn" id="go" style="width:100%;margin-top:14px">${exists ? 'دخول' : 'إنشاء حساب الأدمن'}</button></div></div></div>`;
+  $('#go').onclick = (ev) => run(ev.target, async () => {
+    const email = val('e'), password = $('#p').value;
+    if (!exists) {
+      if (password.length < 8) throw new Error('كلمة السر 8 حروف على الأقل');
+      const r = await sb.auth.signUp({ email, password });
+      if (r.error) throw r.error;
+      if (!r.data.session) { const s = await sb.auth.signInWithPassword({ email, password }); if (s.error) throw new Error('أكّد الإيميل من الرسالة اللي وصلتك وبعدين ارجع افتح الصفحة'); }
+      chk(await sb.rpc('claim_platform_admin'));
+    } else {
+      const r = await sb.auth.signInWithPassword({ email, password }); if (r.error) throw new Error('بيانات الدخول غلط');
+    }
+    const ok = await sb.rpc('is_platform_admin');
+    if (ok.data !== true) { await sb.auth.signOut(); return login('هذا الحساب ليس أدمن'); }
+    await load(); draw();
+  });
+}
+
+async function load() {
+  const [c, p, o] = await Promise.all([
+    sb.from('companies').select('*').order('created_at', { ascending: false }),
+    sb.from('plans').select('*').order('sort'),
+    sb.rpc('admin_overview')]);
+  S.companies = chk(c); S.plans = chk(p);
+  S.overview = Object.fromEntries((chk(o) || []).map((r) => [r.company_id, r]));
+}
+const planName = (id) => S.plans.find((p) => p.id === id)?.name || '—';
+function state(c) {
+  const d = daysLeft(c.expires_at);
+  if (c.status === 'suspended') return ['موقوفة', 'bad', 'suspended'];
+  if (d < 0) return [d + c.grace_days >= 0 ? 'منتهية (سماح)' : 'منتهية', 'bad', 'expired'];
+  if (d <= 7) return ['تنتهي قريبًا', 'warn', 'soon'];
+  return [c.status === 'trial' ? 'تجريبية' : 'نشطة', c.status === 'trial' ? 'warn' : 'ok', c.status];
+}
+
+function draw() {
+  const act = S.companies.filter((c) => state(c)[2] === 'active').length;
+  const soon = S.companies.filter((c) => state(c)[2] === 'soon').length;
+  const req = S.companies.filter((c) => c.requested_plan_id).length;
+  $app.innerHTML = `<div class="wrap">
+    <header><img src="logo.svg" alt=""><h1>E-CRM — لوحة التحكم</h1><button class="btn sec sm" id="lo">خروج</button></header>
+    <div class="grid">
+      <div class="kpi"><span class="muted">الشركات</span><b>${S.companies.length}</b></div>
+      <div class="kpi"><span class="muted">نشطة</span><b>${act}</b></div>
+      <div class="kpi"><span class="muted">تنتهي خلال 7 أيام</span><b>${soon}</b></div>
+      <div class="kpi"><span class="muted">طلبات باقات</span><b>${req}</b></div></div>
+    <div class="seg"><button data-t="companies" class="${S.tab === 'companies' ? 'on' : ''}">الشركات</button>
+      <button data-t="plans" class="${S.tab === 'plans' ? 'on' : ''}">الباقات والأسعار</button>
+      <button data-t="payments" class="${S.tab === 'payments' ? 'on' : ''}">المدفوعات</button></div>
+    <div id="body"></div></div>`;
+  $('#lo').onclick = async () => { await sb.auth.signOut(); login(); };
+  document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { S.tab = b.dataset.t; draw(); });
+  ({ companies: tabCompanies, plans: tabPlans, payments: tabPayments }[S.tab])();
+}
+
+function tabCompanies() {
+  const q = S.q.toLowerCase();
+  const rows = S.companies.filter((c) => (S.filter === 'all' || state(c)[2] === S.filter || (S.filter === 'req' && c.requested_plan_id)) && (!q || c.name.toLowerCase().includes(q)));
+  $('#body').innerHTML = `
+    <div class="row wr" style="margin-bottom:10px"><input id="q" placeholder="🔍 بحث" class="grow" value="${esc(S.q)}" style="max-width:240px">
+      <select id="f" style="max-width:190px">${[['all', 'الكل'], ['active', 'نشطة'], ['trial', 'تجريبية'], ['soon', 'تنتهي قريبًا'], ['expired', 'منتهية'], ['suspended', 'موقوفة'], ['req', 'طلبت باقة']].map(([k, n]) => `<option value="${k}" ${S.filter === k ? 'selected' : ''}>${n}</option>`).join('')}</select>
+      <span class="grow"></span><button class="btn" id="add">+ شركة جديدة</button></div>
+    <div class="card overflow"><table><thead><tr><th>الشركة</th><th>الحالة</th><th>الباقة</th><th>ينتهي</th><th>مستخدمين</th></tr></thead><tbody>
+    ${rows.length ? rows.map((c) => { const st = state(c), d = daysLeft(c.expires_at), o = S.overview[c.id] || {};
+      return `<tr class="click" data-id="${c.id}"><td><b>${esc(c.name)}</b>${c.requested_plan_id ? ' <span class="chip warn">طلب: ' + esc(planName(c.requested_plan_id)) + '</span>' : ''}<div class="muted">${esc(c.contact_name || '')} ${esc(c.contact_phone || '')}</div></td>
+      <td><span class="chip ${st[1]}">${st[0]}</span></td><td>${esc(planName(c.plan_id))}</td>
+      <td>${fmt(c.expires_at)}<div class="muted">${d >= 0 ? 'باقي ' + d + ' يوم' : 'من ' + (-d) + ' يوم'}</div></td>
+      <td>${o.users ?? 0}${c.max_users ? ' / ' + c.max_users : ''}</td></tr>`; }).join('') : '<tr><td colspan="5" class="empty">لا توجد شركات</td></tr>'}
+    </tbody></table></div>`;
+  $('#q').oninput = (e) => { S.q = e.target.value; tabCompanies(); $('#q').focus(); $('#q').setSelectionRange(S.q.length, S.q.length); };
+  $('#f').onchange = (e) => { S.filter = e.target.value; tabCompanies(); };
+  $('#add').onclick = newCompany;
+  document.querySelectorAll('tr.click').forEach((r) => r.onclick = () => companyModal(r.dataset.id));
+}
+function newCompany() {
+  modal(`<h3>شركة جديدة</h3>
+    <label>اسم الشركة</label><input id="n">
+    <label>اسم المسؤول</label><input id="cn"><label>تليفون المسؤول</label><input id="cp" dir="ltr">
+    <div class="row"><div class="grow"><label>أيام التجربة</label><input id="td" type="number" value="7" min="0"></div>
+    <div class="grow"><label>حد المستخدمين (فاضي = بلا حد)</label><input id="mu" type="number" min="1"></div></div>
+    <div id="out"></div>
+    <div class="row" style="margin-top:12px"><button class="btn grow" id="go">إنشاء</button><button class="btn sec" id="cl">إغلاق</button></div>`);
+  $('#cl').onclick = closeModal;
+  $('#go').onclick = (e) => run(e.target, async () => {
+    if (!val('n')) throw new Error('اكتب اسم الشركة');
+    const d = chk(await sb.rpc('admin_create_company', { p_name: val('n'), p_contact_name: val('cn') || null, p_contact_phone: val('cp') || null,
+      p_trial_days: Number(val('td') || 7), p_max_users: val('mu') ? Number(val('mu')) : null }));
+    const code = d[0].owner_code;
+    $('#out').innerHTML = codeBox(code); $('#go').remove(); await load();
+  });
+}
+const codeBox = (code) => `<div class="card" style="margin-top:12px"><div class="muted" style="text-align:center">كود دعوة رئيس الشركة (Business Unit) — صالح 60 يوم</div>
+  <div class="code">${esc(code)}</div><div class="row"><button class="btn sm grow" onclick="navigator.clipboard.writeText('${esc(code)}');this.textContent='تم النسخ ✔'">نسخ الكود</button></div>
+  <p class="muted">ابعته لمسؤول الشركة؛ يسجل بيه في التطبيق ويبدأ يضيف فريقه.</p></div>`;
+
+async function companyModal(id) {
+  const c = S.companies.find((x) => x.id === id); if (!c) return;
+  const st = state(c), o = S.overview[id] || {};
+  const pays = chk(await sb.from('payments').select('*').eq('company_id', id).order('created_at', { ascending: false }).limit(20));
+  const plans = S.plans.filter((p) => p.active);
+  modal(`<h3>${esc(c.name)} <span class="chip ${st[1]}">${st[0]}</span></h3>
+    <div class="muted">${esc(c.contact_name || '')} ${esc(c.contact_phone || '')} • ${o.users ?? 0} مستخدم • ${o.visits_30d ?? 0} زيارة (30 يوم)</div>
+    <div class="card" style="margin-top:10px">ينتهي: <b>${fmt(c.expires_at)}</b> (${daysLeft(c.expires_at) >= 0 ? 'باقي ' + daysLeft(c.expires_at) + ' يوم' : 'منتهي'}) • سماح ${c.grace_days} أيام<br>
+      الباقة الحالية: <b>${esc(planName(c.plan_id))}</b>${c.requested_plan_id ? `<br>⏳ طلبت: <b>${esc(planName(c.requested_plan_id))}</b>` : ''}</div>
+    <div class="card"><h3>تفعيل / تجديد باقة</h3>
+      <label>الباقة</label><select id="pl">${plans.map((p) => `<option value="${p.id}" data-price="${p.price}" ${c.requested_plan_id === p.id ? 'selected' : ''}>${esc(p.name)} — ${money(p.price)} ج.م</option>`).join('')}</select>
+      <div class="row"><div class="grow"><label>المبلغ المدفوع</label><input id="am" type="number"></div>
+      <div class="grow"><label>طريقة الدفع</label><select id="me"><option>فودافون كاش</option><option>انستاباي</option><option>تحويل بنكي</option><option>كاش</option><option>أخرى</option></select></div></div>
+      <label>ملاحظة</label><input id="no">
+      <button class="btn ok" id="act" style="margin-top:10px;width:100%">تسجيل الدفع وتفعيل الاشتراك</button></div>
+    <div class="row wr">
+      <button class="btn ${c.status === 'suspended' ? 'ok' : 'bad'} sm" id="sus">${c.status === 'suspended' ? 'إعادة تشغيل الشركة' : 'إيقاف الاشتراك'}</button>
+      <button class="btn sec sm" id="ext">+ تمديد أيام</button>
+      <button class="btn sec sm" id="inv">كود دعوة جديد لرئيس الشركة</button>
+      <button class="btn sec sm" id="mu">حد المستخدمين</button></div>
+    <div id="out"></div>
+    ${pays.length ? `<div class="card" style="margin-top:12px"><h3>المدفوعات</h3>${pays.map((p) => `<div class="row" style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="grow"><b>${esc(p.plan_name || '')}</b><div class="muted">${fmt(p.created_at)} • ${esc(p.method || '')} • حتى ${fmt(p.period_end)}</div></div><b>${money(p.amount)}</b></div>`).join('')}</div>` : ''}
+    <button class="btn sec" id="cl" style="width:100%;margin-top:10px">إغلاق</button>`);
+  const sync = () => { $('#am').value = $('#pl').selectedOptions[0]?.dataset.price || ''; };
+  sync(); $('#pl').onchange = sync; $('#cl').onclick = closeModal;
+  const after = async () => { await load(); draw(); companyModal(id); };
+  $('#act').onclick = (e) => run(e.target, async () => {
+    if (!val('pl')) throw new Error('اختار باقة');
+    chk(await sb.rpc('admin_activate', { p_company: id, p_plan: val('pl'), p_amount: Number(val('am') || 0), p_method: val('me'), p_note: val('no') || null }));
+    toast('تم التفعيل ✔'); await after();
+  });
+  $('#sus').onclick = (e) => run(e.target, async () => {
+    const s = c.status !== 'suspended';
+    if (s && !confirm('إيقاف شركة ' + c.name + '؟ مستخدميها مش هيقدروا يدخلوا.')) return;
+    chk(await sb.rpc('admin_set_suspended', { p_company: id, p_suspended: s })); toast(s ? 'تم الإيقاف' : 'تم التشغيل'); await after();
+  });
+  $('#ext').onclick = (e) => run(e.target, async () => {
+    const n = Number(prompt('عدد الأيام؟', '7')); if (!n) return;
+    chk(await sb.rpc('admin_extend', { p_company: id, p_days: n })); toast('تم التمديد'); await after();
+  });
+  $('#inv').onclick = (e) => run(e.target, async () => { const code = chk(await sb.rpc('admin_new_owner_invite', { p_company: id })); $('#out').innerHTML = codeBox(code); });
+  $('#mu').onclick = (e) => run(e.target, async () => {
+    const v = prompt('أقصى عدد مستخدمين (سيبه فاضي لبلا حد)', c.max_users ?? ''); if (v === null) return;
+    chk(await sb.from('companies').update({ max_users: v === '' ? null : Number(v) }).eq('id', id)); await after();
+  });
+}
+
+function tabPlans() {
+  $('#body').innerHTML = `
+    <div class="row" style="margin-bottom:10px"><span class="grow muted">حدد اسم ومدة وسعر كل باقة. التغيير بيأثر على التجديدات الجاية بس.</span><button class="btn" id="addp">+ باقة</button></div>
+    <div class="card overflow"><table><thead><tr><th>الاسم</th><th>المدة (شهور)</th><th>السعر (ج.م)</th><th>حد المستخدمين</th><th>مفعّلة</th><th></th></tr></thead><tbody>
+    ${S.plans.map((p) => `<tr data-id="${p.id}"><td><input data-k="name" value="${esc(p.name)}"></td><td><input data-k="months" type="number" min="1" value="${p.months}" style="width:80px"></td>
+      <td><input data-k="price" type="number" min="0" value="${p.price}" style="width:110px"></td><td><input data-k="max_users" type="number" min="1" value="${p.max_users ?? ''}" placeholder="∞" style="width:90px"></td>
+      <td><input data-k="active" type="checkbox" ${p.active ? 'checked' : ''} style="width:auto"></td><td><button class="btn sm" data-save="${p.id}">حفظ</button></td></tr>`).join('')}
+    </tbody></table></div>`;
+  document.querySelectorAll('[data-save]').forEach((b) => b.onclick = () => run(b, async () => {
+    const tr = b.closest('tr'); const g = (k) => tr.querySelector(`[data-k="${k}"]`);
+    chk(await sb.from('plans').update({ name: g('name').value.trim(), months: Number(g('months').value), price: Number(g('price').value || 0),
+      max_users: g('max_users').value ? Number(g('max_users').value) : null, active: g('active').checked }).eq('id', b.dataset.save));
+    toast('تم الحفظ ✔'); await load();
+  }));
+  $('#addp').onclick = (e) => run(e.target, async () => {
+    chk(await sb.from('plans').insert({ name: 'باقة جديدة', months: 1, price: 0, sort: S.plans.length + 1 })); await load(); tabPlans();
+  });
+}
+
+async function tabPayments() {
+  $('#body').innerHTML = '<div class="empty">جاري التحميل…</div>';
+  const pays = chk(await sb.from('payments').select('*').order('created_at', { ascending: false }).limit(300));
+  const name = (id) => S.companies.find((c) => c.id === id)?.name || '—';
+  const mStart = new Date(); mStart.setDate(1); mStart.setHours(0, 0, 0, 0);
+  const total = pays.reduce((a, p) => a + Number(p.amount), 0);
+  const month = pays.filter((p) => new Date(p.created_at) >= mStart).reduce((a, p) => a + Number(p.amount), 0);
+  $('#body').innerHTML = `<div class="grid"><div class="kpi"><span class="muted">إيراد هذا الشهر</span><b>${money(month)}</b></div>
+    <div class="kpi"><span class="muted">إجمالي الإيرادات</span><b>${money(total)}</b></div></div>
+    <div class="card overflow"><table><thead><tr><th>التاريخ</th><th>الشركة</th><th>الباقة</th><th>المبلغ</th><th>الطريقة</th><th>حتى</th></tr></thead><tbody>
+    ${pays.length ? pays.map((p) => `<tr><td>${fmt(p.created_at)}</td><td>${esc(name(p.company_id))}</td><td>${esc(p.plan_name || '')}</td><td><b>${money(p.amount)}</b></td><td>${esc(p.method || '')}</td><td>${fmt(p.period_end)}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">لا توجد مدفوعات</td></tr>'}</tbody></table></div>`;
+}
+
+init().catch((e) => { $app.innerHTML = '<div class="center"><div class="card">' + esc(e.message || e) + '</div></div>'; });
+})();
+</script>
+</body>
+</html>
