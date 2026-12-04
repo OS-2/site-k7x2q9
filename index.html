@@ -30,7 +30,7 @@ input,select,textarea{width:100%;background:#fff;border:1px solid var(--line);bo
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:12px}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}.kpi b{display:block;font-size:24px}
 .seg{display:flex;background:var(--bg2);border-radius:12px;padding:3px;gap:3px;margin-bottom:12px}
-.seg button{flex:1;border:0;background:none;padding:9px;border-radius:10px;color:var(--ink2);cursor:pointer}
+.seg button{flex:1;border:0;background:none;padding:9px 4px;border-radius:10px;color:var(--ink2);cursor:pointer;font-size:13px;white-space:nowrap}
 .seg button.on{background:var(--card);color:var(--ink);font-weight:700}
 table{width:100%;border-collapse:collapse;font-size:14px}th,td{padding:10px 6px;text-align:right;border-bottom:1px solid var(--line);vertical-align:middle}th{color:var(--ink2);font-weight:600;font-size:13px}
 tr.click{cursor:pointer}tr.click:hover{background:#0000000a}
@@ -47,8 +47,10 @@ tr.click{cursor:pointer}tr.click:hover{background:#0000000a}
 <div id="app"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
 <script>
+/* ======== إعدادات Supabase (نفس بيانات التطبيق) ======== */
 const SUPABASE_URL = "https://silwlylvjbsnyopmaudn.supabase.co";
 const SUPABASE_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNpbHdseWx2amJzbnlvcG1hdWRuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYyNDYxNTgsImV4cCI6MjExMTgyMjE1OH0.gy9erLaCKUATKmRDiXuAaIufns1LTknILmYi6tH6-ME";
+/* ====================================================== */
 (function () {
 'use strict';
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -59,7 +61,9 @@ const money = (n) => Number(n || 0).toLocaleString('ar-EG');
 const fmt = (iso) => iso ? new Date(iso).toLocaleDateString('ar-EG', { year: 'numeric', month: 'short', day: 'numeric' }) : '—';
 const daysLeft = (iso) => Math.ceil((new Date(iso) - new Date()) / 864e5);
 const val = (id) => ($('#' + id)?.value ?? '').trim();
-const S = { tab: 'companies', companies: [], plans: [], overview: {}, filter: 'all', q: '' };
+const S = { tab: 'companies', companies: [], plans: [], overview: {}, filter: 'all', q: '', methods: [], requests: [], wa: '' };
+const RST = { pending: ['بانتظار الدفع', 'warn'], sent: ['العميل بيقول دفع', 'warn'], confirmed: ['اتفعّل', 'ok'], cancelled: ['ملغي', ''] };
+const isOpen = (r) => r.status === 'pending' || r.status === 'sent';
 let tt;
 function toast(m) { document.querySelectorAll('.toast').forEach((t) => t.remove()); const t = document.createElement('div'); t.className = 'toast'; t.textContent = m; document.body.appendChild(t); clearTimeout(tt); tt = setTimeout(() => t.remove(), 3200); }
 function modal(h) { closeModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.innerHTML = '<div>' + h + '</div>'; m.addEventListener('click', (e) => { if (e.target === m) closeModal(); }); document.body.appendChild(m); }
@@ -101,11 +105,15 @@ async function login(msg) {
 }
 
 async function load() {
-  const [c, p, o] = await Promise.all([
+  const [c, p, o, m, rq, st] = await Promise.all([
     sb.from('companies').select('*').order('created_at', { ascending: false }),
     sb.from('plans').select('*').order('sort'),
-    sb.rpc('admin_overview')]);
+    sb.rpc('admin_overview'),
+    sb.from('payment_methods').select('*').order('sort'),
+    sb.from('payment_requests').select('*').order('created_at', { ascending: false }).limit(200),
+    sb.from('platform_settings').select('*').eq('key', 'whatsapp').maybeSingle()]);
   S.companies = chk(c); S.plans = chk(p);
+  S.methods = chk(m); S.requests = chk(rq); S.wa = (st.data && st.data.value) || '';
   S.overview = Object.fromEntries((chk(o) || []).map((r) => [r.company_id, r]));
 }
 const planName = (id) => S.plans.find((p) => p.id === id)?.name || '—';
@@ -120,23 +128,26 @@ function state(c) {
 function draw() {
   const act = S.companies.filter((c) => state(c)[2] === 'active').length;
   const soon = S.companies.filter((c) => state(c)[2] === 'soon').length;
-  const req = S.companies.filter((c) => c.requested_plan_id).length;
+  const req = S.requests.filter(isOpen).length;
   $app.innerHTML = `<div class="wrap">
     <header><img src="logo.svg" alt=""><h1>E-CRM — لوحة التحكم</h1><button class="btn sec sm" id="lo">خروج</button></header>
     <div class="grid">
       <div class="kpi"><span class="muted">الشركات</span><b>${S.companies.length}</b></div>
       <div class="kpi"><span class="muted">نشطة</span><b>${act}</b></div>
       <div class="kpi"><span class="muted">تنتهي خلال 7 أيام</span><b>${soon}</b></div>
-      <div class="kpi"><span class="muted">طلبات باقات</span><b>${req}</b></div></div>
+      <div class="kpi"><span class="muted">طلبات دفع مفتوحة</span><b>${req}</b></div></div>
     <div class="seg"><button data-t="companies" class="${S.tab === 'companies' ? 'on' : ''}">الشركات</button>
-      <button data-t="plans" class="${S.tab === 'plans' ? 'on' : ''}">الباقات والأسعار</button>
+      <button data-t="requests" class="${S.tab === 'requests' ? 'on' : ''}">الطلبات${req ? ' (' + req + ')' : ''}</button>
+      <button data-t="methods" class="${S.tab === 'methods' ? 'on' : ''}">طرق الدفع</button>
+      <button data-t="plans" class="${S.tab === 'plans' ? 'on' : ''}">الباقات</button>
       <button data-t="payments" class="${S.tab === 'payments' ? 'on' : ''}">المدفوعات</button></div>
     <div id="body"></div></div>`;
   $('#lo').onclick = async () => { await sb.auth.signOut(); login(); };
   document.querySelectorAll('.seg button').forEach((b) => b.onclick = () => { S.tab = b.dataset.t; draw(); });
-  ({ companies: tabCompanies, plans: tabPlans, payments: tabPayments }[S.tab])();
+  ({ companies: tabCompanies, requests: tabRequests, methods: tabMethods, plans: tabPlans, payments: tabPayments }[S.tab])();
 }
 
+/* ---- الشركات ---- */
 function tabCompanies() {
   const q = S.q.toLowerCase();
   const rows = S.companies.filter((c) => (S.filter === 'all' || state(c)[2] === S.filter || (S.filter === 'req' && c.requested_plan_id)) && (!q || c.name.toLowerCase().includes(q)));
@@ -182,14 +193,17 @@ async function companyModal(id) {
   const st = state(c), o = S.overview[id] || {};
   const pays = chk(await sb.from('payments').select('*').eq('company_id', id).order('created_at', { ascending: false }).limit(20));
   const plans = S.plans.filter((p) => p.active);
+  const rq = S.requests.find((r) => r.company_id === id && r.status === 'sent') || S.requests.find((r) => r.company_id === id && r.status === 'pending');
+  const mNames = S.methods.map((m) => m.name).concat(['أخرى']);
   modal(`<h3>${esc(c.name)} <span class="chip ${st[1]}">${st[0]}</span></h3>
     <div class="muted">${esc(c.contact_name || '')} ${esc(c.contact_phone || '')} • ${o.users ?? 0} مستخدم • ${o.visits_30d ?? 0} زيارة (30 يوم)</div>
     <div class="card" style="margin-top:10px">ينتهي: <b>${fmt(c.expires_at)}</b> (${daysLeft(c.expires_at) >= 0 ? 'باقي ' + daysLeft(c.expires_at) + ' يوم' : 'منتهي'}) • سماح ${c.grace_days} أيام<br>
       الباقة الحالية: <b>${esc(planName(c.plan_id))}</b>${c.requested_plan_id ? `<br>⏳ طلبت: <b>${esc(planName(c.requested_plan_id))}</b>` : ''}</div>
     <div class="card"><h3>تفعيل / تجديد باقة</h3>
-      <label>الباقة</label><select id="pl">${plans.map((p) => `<option value="${p.id}" data-price="${p.price}" ${c.requested_plan_id === p.id ? 'selected' : ''}>${esc(p.name)} — ${money(p.price)} ج.م</option>`).join('')}</select>
+      ${rq ? `<div class="banner" style="background:#F6E6C4;padding:8px 12px;border-radius:10px;margin-bottom:8px">طلب <b dir="ltr">${esc(rq.code)}</b> — ${esc(rq.plan_name || '')} — ${money(rq.amount)} ج.م — ${esc(rq.method_name || '')} <span class="chip ${RST[rq.status][1]}">${RST[rq.status][0]}</span></div>` : ''}
+      <label>الباقة</label><select id="pl">${plans.map((p) => `<option value="${p.id}" data-price="${p.price}" ${(rq ? rq.plan_id : c.requested_plan_id) === p.id ? 'selected' : ''}>${esc(p.name)} — ${money(p.price)} ج.م</option>`).join('')}</select>
       <div class="row"><div class="grow"><label>المبلغ المدفوع</label><input id="am" type="number"></div>
-      <div class="grow"><label>طريقة الدفع</label><select id="me"><option>فودافون كاش</option><option>انستاباي</option><option>تحويل بنكي</option><option>كاش</option><option>أخرى</option></select></div></div>
+      <div class="grow"><label>طريقة الدفع</label><select id="me">${mNames.map((n) => `<option ${rq && rq.method_name === n ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div></div>
       <label>ملاحظة</label><input id="no">
       <button class="btn ok" id="act" style="margin-top:10px;width:100%">تسجيل الدفع وتفعيل الاشتراك</button></div>
     <div class="row wr">
@@ -200,12 +214,13 @@ async function companyModal(id) {
     <div id="out"></div>
     ${pays.length ? `<div class="card" style="margin-top:12px"><h3>المدفوعات</h3>${pays.map((p) => `<div class="row" style="padding:6px 0;border-bottom:1px dashed var(--line)"><div class="grow"><b>${esc(p.plan_name || '')}</b><div class="muted">${fmt(p.created_at)} • ${esc(p.method || '')} • حتى ${fmt(p.period_end)}</div></div><b>${money(p.amount)}</b></div>`).join('')}</div>` : ''}
     <button class="btn sec" id="cl" style="width:100%;margin-top:10px">إغلاق</button>`);
-  const sync = () => { $('#am').value = $('#pl').selectedOptions[0]?.dataset.price || ''; };
+  const sync = () => { const o = $('#pl').selectedOptions[0]; $('#am').value = (rq && o && o.value === rq.plan_id) ? rq.amount : (o?.dataset.price || ''); };
   sync(); $('#pl').onchange = sync; $('#cl').onclick = closeModal;
   const after = async () => { await load(); draw(); companyModal(id); };
   $('#act').onclick = (e) => run(e.target, async () => {
     if (!val('pl')) throw new Error('اختار باقة');
-    chk(await sb.rpc('admin_activate', { p_company: id, p_plan: val('pl'), p_amount: Number(val('am') || 0), p_method: val('me'), p_note: val('no') || null }));
+    chk(await sb.rpc('admin_activate', { p_company: id, p_plan: val('pl'), p_amount: Number(val('am') || 0), p_method: val('me'), p_note: val('no') || null,
+      p_request: (rq && val('pl') === rq.plan_id) ? rq.id : null }));
     toast('تم التفعيل ✔'); await after();
   });
   $('#sus').onclick = (e) => run(e.target, async () => {
@@ -222,6 +237,59 @@ async function companyModal(id) {
     const v = prompt('أقصى عدد مستخدمين (سيبه فاضي لبلا حد)', c.max_users ?? ''); if (v === null) return;
     chk(await sb.from('companies').update({ max_users: v === '' ? null : Number(v) }).eq('id', id)); await after();
   });
+}
+
+/* ---- طلبات الدفع ---- */
+function tabRequests() {
+  const name = (id) => S.companies.find((c) => c.id === id)?.name || '—';
+  const open = S.requests.filter(isOpen), done = S.requests.filter((r) => !isOpen(r));
+  const rows = (list, withAct) => list.map((r) => `<tr>
+    <td><b dir="ltr">${esc(r.code)}</b><div class="muted">${fmt(r.created_at)}</div></td>
+    <td>${esc(name(r.company_id))}</td><td>${esc(r.plan_name || '')}</td><td><b>${money(r.amount)}</b></td><td>${esc(r.method_name || '')}</td>
+    <td><span class="chip ${RST[r.status][1]}">${RST[r.status][0]}</span></td>
+    <td>${withAct ? `<button class="btn ok sm" data-act="${r.company_id}">تفعيل</button> <button class="btn sec sm" data-cancel="${r.id}">إلغاء</button>` : ''}</td></tr>`).join('');
+  const head = '<thead><tr><th>الكود</th><th>الشركة</th><th>الباقة</th><th>المبلغ</th><th>الطريقة</th><th>الحالة</th><th></th></tr></thead>';
+  $('#body').innerHTML = `
+    <div class="card overflow"><h3>مفتوحة (${open.length})</h3><table>${head}<tbody>${open.length ? rows(open, true) : '<tr><td colspan="7" class="empty">لا توجد طلبات مفتوحة</td></tr>'}</tbody></table>
+      <p class="muted">"العميل بيقول دفع" يعني ضغط دفعت. اتأكد من وصول الفلوس وبعدين اضغط تفعيل.</p></div>
+    ${done.length ? `<div class="card overflow"><h3>السجل</h3><table>${head}<tbody>${rows(done, false)}</tbody></table></div>` : ''}`;
+  document.querySelectorAll('[data-act]').forEach((b) => b.onclick = () => companyModal(b.dataset.act));
+  document.querySelectorAll('[data-cancel]').forEach((b) => b.onclick = () => run(b, async () => {
+    if (!confirm('إلغاء الطلب؟')) return;
+    chk(await sb.from('payment_requests').update({ status: 'cancelled' }).eq('id', b.dataset.cancel)); await load(); draw();
+  }));
+}
+
+/* ---- طرق الدفع + رقم الواتساب ---- */
+function tabMethods() {
+  $('#body').innerHTML = `
+    <div class="card"><h3>رقم الواتساب لتأكيد الدفع</h3>
+      <div class="row"><input id="wa" dir="ltr" placeholder="01012345678" value="${esc(S.wa)}" class="grow"><button class="btn" id="wasave">حفظ</button></div>
+      <p class="muted">الرقم اللي العميل هيتحول عليه بعد الدفع. اكتبه بالشكل المحلي (010…) أو الدولي (20…).</p></div>
+    <div class="row" style="margin-bottom:10px"><span class="grow muted">فعّل الطريقة بعد ما تكتب رقم الحساب. الطرق الموقوفة مش بتظهر للعملاء.</span><button class="btn" id="addm">+ طريقة</button></div>
+    ${S.methods.map((m) => `<div class="card" data-id="${m.id}">
+      <div class="row"><input data-k="name" value="${esc(m.name)}" class="grow" placeholder="اسم الطريقة"><label class="row" style="margin:0;gap:6px;white-space:nowrap"><input data-k="active" type="checkbox" ${m.active ? 'checked' : ''} style="width:auto"> مفعّلة</label></div>
+      <label>رقم الحساب / المحفظة / IBAN</label><input data-k="account" dir="ltr" value="${esc(m.account)}">
+      <label>باسم</label><input data-k="holder" value="${esc(m.holder || '')}">
+      <label>تعليمات للعميل (اختياري)</label><input data-k="instructions" value="${esc(m.instructions || '')}">
+      <div class="row" style="margin-top:10px"><button class="btn sm grow" data-save="${m.id}">حفظ</button><button class="btn bad sm" data-del="${m.id}">حذف</button></div></div>`).join('')}`;
+  $('#wasave').onclick = (e) => run(e.target, async () => {
+    chk(await sb.from('platform_settings').upsert({ key: 'whatsapp', value: val('wa') })); S.wa = val('wa'); toast('تم حفظ الرقم ✔');
+  });
+  $('#addm').onclick = (e) => run(e.target, async () => {
+    chk(await sb.from('payment_methods').insert({ name: 'طريقة جديدة', sort: S.methods.length + 1 })); await load(); tabMethods();
+  });
+  document.querySelectorAll('[data-save]').forEach((b) => b.onclick = () => run(b, async () => {
+    const card = b.closest('.card'); const g = (k) => card.querySelector(`[data-k="${k}"]`);
+    if (g('active').checked && !g('account').value.trim()) throw new Error('اكتب رقم الحساب قبل التفعيل');
+    chk(await sb.from('payment_methods').update({ name: g('name').value.trim(), account: g('account').value.trim(), holder: g('holder').value.trim() || null,
+      instructions: g('instructions').value.trim() || null, active: g('active').checked }).eq('id', b.dataset.save));
+    toast('تم الحفظ ✔'); await load();
+  }));
+  document.querySelectorAll('[data-del]').forEach((b) => b.onclick = () => run(b, async () => {
+    if (!confirm('حذف طريقة الدفع؟')) return;
+    chk(await sb.from('payment_methods').delete().eq('id', b.dataset.del)); await load(); tabMethods();
+  }));
 }
 
 function tabPlans() {
